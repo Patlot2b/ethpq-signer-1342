@@ -1,0 +1,62 @@
+name: Verify contributor wallet
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-contributor-wallet
+  cancel-in-progress: false
+
+jobs:
+  verify-wallet:
+    name: Verify wallet address (read-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install address verification dependency
+        run: python -m pip install --disable-pip-version-check "eth-account==0.13.7"
+
+      - name: Derive and verify wallet address
+        env:
+          CONTRIBUTOR_PRIVATE_KEY: ${{ secrets.CONTRIBUTOR_PRIVATE_KEY }}
+          EXPECTED_WALLET: "0x5131F949A05994425De4E6b706006DE4049944D6"
+        run: |
+          python - <<'PY'
+          import os
+          import sys
+          from eth_account import Account
+
+          private_key = os.environ.get("CONTRIBUTOR_PRIVATE_KEY", "").strip()
+          expected = os.environ["EXPECTED_WALLET"]
+
+          if not private_key:
+              print("ERROR: GitHub Actions secret CONTRIBUTOR_PRIVATE_KEY is not configured.")
+              sys.exit(1)
+
+          try:
+              account = Account.from_key(private_key)
+          except Exception:
+              print("ERROR: The configured secret is not a valid Ethereum private key.")
+              sys.exit(1)
+
+          actual = account.address
+          if actual.lower() != expected.lower():
+              print("ERROR: Derived wallet does not match the expected contributor wallet.")
+              print(f"Expected: {expected}")
+              print(f"Derived:  {actual}")
+              sys.exit(1)
+
+          print(f"SUCCESS: Contributor wallet verified: {actual}")
+          print("No transaction was created or broadcast.")
+          PY
