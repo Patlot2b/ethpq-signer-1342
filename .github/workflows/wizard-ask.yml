@@ -36,7 +36,8 @@ jobs:
           const expected = '0x5131f949a05994425de4e6b706006de4049944d6';
           if (account.address.toLowerCase() !== expected) { console.error('wrong wallet', account.address); process.exit(1); }
           const client = createClient({ chain: studionet, account });
-          const tx = await client.writeContract({ address: process.env.CONTRACT_ADDRESS, functionName: 'ask_for_coin', args: [process.env.ONCHAIN_ID, process.env.REQUEST], value: 0n });
+          const fees = await client.estimateTransactionFeesForWrite({ address: process.env.CONTRACT_ADDRESS, functionName: 'ask_for_coin', args: [process.env.ONCHAIN_ID, process.env.REQUEST], value: 0n });
+          const tx = await client.writeContract({ address: process.env.CONTRACT_ADDRESS, functionName: 'ask_for_coin', args: [process.env.ONCHAIN_ID, process.env.REQUEST], value: 0n, fees });
           console.log('TX_HASH=' + tx);
           EOF
           node ask.mjs
