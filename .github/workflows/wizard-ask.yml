@@ -1,0 +1,42 @@
+name: wizard-ask
+on:
+  workflow_dispatch:
+    inputs:
+      onchain_id:
+        required: true
+        type: string
+      contract_address:
+        required: true
+        type: string
+      request:
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  ask:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install genlayer-js
+        run: npm install --no-save genlayer-js@2.2.0
+      - name: Ask wizard
+        env:
+          CONTRIBUTOR_PRIVATE_KEY: ${{ secrets.CONTRIBUTOR_PRIVATE_KEY }}
+          ONCHAIN_ID: ${{ inputs.onchain_id }}
+          CONTRACT_ADDRESS: ${{ inputs.contract_address }}
+          REQUEST: ${{ inputs.request }}
+        run: |
+          cat > ask.mjs <<'EOF'
+          import { createClient, createAccount } from 'genlayer-js';
+          import { studionet } from 'genlayer-js/chains';
+          const account = createAccount(process.env.CONTRIBUTOR_PRIVATE_KEY);
+          const expected = '0x5131f949a05994425de4e6b706006de4049944d6';
+          if (account.address.toLowerCase() !== expected) { console.error('wrong wallet', account.address); process.exit(1); }
+          const client = createClient({ chain: studionet, account });
+          const tx = await client.writeContract({ address: process.env.CONTRACT_ADDRESS, functionName: 'ask_for_coin', args: [process.env.ONCHAIN_ID, process.env.REQUEST], value: 0n });
+          console.log('TX_HASH=' + tx);
+          EOF
+          node ask.mjs
