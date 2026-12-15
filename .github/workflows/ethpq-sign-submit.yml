@@ -26,8 +26,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  PR_NUMBER: "1397"
-  RECORD: research/submissions/leanvm-aggregation-claim-cells-exact.json
+  PR_NUMBER: "2789"
+  RECORD: research/submissions/leanvm-guest-claim-cells-exact.json
   EXPECTED_WALLET: "0x5131f949a05994425de4e6b706006de4049944d6"
   # Pins refreshed 2026-12-15 from verified-ethereum main:
   # .open-math/open.json protocol.commit and .open-math/wallet-intake.json
@@ -82,7 +82,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Patlot2b/verified-ethereum
-          ref: leanvm-aggregation-claim-cells-exact
+          ref: leanvm-guest-claim-cells-exact
           path: contribution
 
       - uses: actions/setup-node@v4
