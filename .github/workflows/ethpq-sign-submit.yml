@@ -26,8 +26,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  PR_NUMBER: "3305"
-  RECORD: research/submissions/leanvm-spec-guest-claim-cells-exact.json
+  PR_NUMBER: "3546"
+  RECORD: research/submissions/leanvm-layout-bytewindows-wordof-exact-frontier.json
   EXPECTED_WALLET: "0x5131f949a05994425de4e6b706006de4049944d6"
   # Pins refreshed 2026-12-15 from verified-ethereum main:
   # .open-math/open.json protocol.commit and .open-math/wallet-intake.json
