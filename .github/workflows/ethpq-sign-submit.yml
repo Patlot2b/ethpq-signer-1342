@@ -26,16 +26,16 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  PR_NUMBER: "3799"
-  RECORD: research/submissions/elf64-audit-auxiliary-filter-tags-ignored-loader-libraries.json
+  PR_NUMBER: "4554"
+  RECORD: research/submissions/leanvm-decodex64-jmp-call-absolute-rel-target-defect.json
   EXPECTED_WALLET: "0x5131f949a05994425de4e6b706006de4049944d6"
   # Pins refreshed 2026-12-15 from verified-ethereum main:
   # .open-math/open.json protocol.commit and .open-math/wallet-intake.json
   # protocol 6789310bef685a028fe1d16211f234aecf466297, client 49f86ababf7b9a7beaca768d4cc9f63e6472de6a.
   # The setup step re-reads them live and fails if they moved, so a stale
   # pin can never sign (the onlyjepe guide's sessions 9-10 failure mode).
-  EXPECTED_PROTOCOL_COMMIT: "6789310bef685a028fe1d16211f234aecf466297"
-  EXPECTED_CLIENT_COMMIT: "49f86ababf7b9a7beaca768d4cc9f63e6472de6a"
+  EXPECTED_PROTOCOL_COMMIT: "da044c0f7b80e61da5d03305fd5391083ab82a94"
+  EXPECTED_CLIENT_COMMIT: "da044c0f7b80e61da5d03305fd5391083ab82a94"
 
 jobs:
   run:
