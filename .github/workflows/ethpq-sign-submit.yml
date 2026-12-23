@@ -26,7 +26,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  PR_NUMBER: "4554"
+  PR_NUMBER: "4807"
   RECORD: research/submissions/leanvm-decodex64-jmp-call-absolute-rel-target-defect.json
   EXPECTED_WALLET: "0x5131f949a05994425de4e6b706006de4049944d6"
   # Pins refreshed 2026-12-15 from verified-ethereum main:
