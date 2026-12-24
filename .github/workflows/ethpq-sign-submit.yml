@@ -26,8 +26,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  PR_NUMBER: "4807"
-  RECORD: research/submissions/leanvm-decodex64-jmp-call-absolute-rel-target-defect.json
+  PR_NUMBER: "5062"
+  RECORD: research/submissions/leanvm-spec-guest-child-slot-gaps-exact.json
   EXPECTED_WALLET: "0x5131f949a05994425de4e6b706006de4049944d6"
   # Pins refreshed 2026-12-15 from verified-ethereum main:
   # .open-math/open.json protocol.commit and .open-math/wallet-intake.json
