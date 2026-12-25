@@ -26,8 +26,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  PR_NUMBER: "5240"
-  RECORD: research/submissions/leanvm-node-childclaims-batched-claim-weight-exact.json
+  PR_NUMBER: "5377"
+  RECORD: research/submissions/leanvm-decodex64-stos-rejection-defect.json
   EXPECTED_WALLET: "0x5131f949a05994425de4e6b706006de4049944d6"
   # Pins refreshed 2026-12-15 from verified-ethereum main:
   # .open-math/open.json protocol.commit and .open-math/wallet-intake.json
@@ -82,7 +82,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Patlot2b/verified-ethereum
-          ref: leanvm-node-childclaims-batched-claim-weight-exact
+          ref: decodex64-stos-rejection-defect-v2
           path: contribution
 
       - uses: actions/setup-node@v4
