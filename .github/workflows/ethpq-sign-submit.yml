@@ -26,8 +26,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  PR_NUMBER: "5517"
-  RECORD: research/submissions/leanvm-rustcingest-parsedata-p2align-padding-dropped.json
+  PR_NUMBER: "5664"
+  RECORD: research/submissions/leanvm-elf-x64-sym-mul-coverage-frontier.json
   EXPECTED_WALLET: "0x5131f949a05994425de4e6b706006de4049944d6"
   # Pins refreshed 2026-12-15 from verified-ethereum main:
   # .open-math/open.json protocol.commit and .open-math/wallet-intake.json
@@ -81,8 +81,8 @@ jobs:
       - name: Checkout contribution branch (worktree)
         uses: actions/checkout@v4
         with:
-          repository: Patlot2b/verified-ethereum
-          ref: rustcingest-parsedata-p2align-padding-dropped
+          repository: Patlot2b/verified-ethereum-pr
+          ref: elf-x64-sym-mul-frontier
           path: contribution
 
       - uses: actions/setup-node@v4
