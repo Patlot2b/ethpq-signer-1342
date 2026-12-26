@@ -26,7 +26,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  PR_NUMBER: "5664"
+  PR_NUMBER: "5763"
   RECORD: research/submissions/leanvm-elf-x64-sym-mul-coverage-frontier.json
   EXPECTED_WALLET: "0x5131f949a05994425de4e6b706006de4049944d6"
   # Pins refreshed 2026-12-15 from verified-ethereum main:
@@ -82,7 +82,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Patlot2b/verified-ethereum-pr
-          ref: elf-x64-sym-mul-frontier
+          ref: elf-x64-sym-mul-frontier-v2
           path: contribution
 
       - uses: actions/setup-node@v4
