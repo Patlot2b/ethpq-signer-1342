@@ -1,16 +1,16 @@
 # ethpq verified-ethereum claim sign/submit for Portal profile 1342.
 # Manual only. Secret CONTRIBUTOR_PRIVATE_KEY is written to a 0600 temp file
-# outside every checkout and is never printed. action=all signs, posts the
-# envelope via the GitHub API (LF only), then submits on-chain in one run.
+# outside every checkout and is never printed. Envelope is posted via API
+# (LF only) from Codespaces between the sign and submit runs.
 name: ethpq-sign-submit
 
 on:
   workflow_dispatch:
     inputs:
       action:
-        description: "all = sign + post envelope via API + submit; sign = output envelope; submit = send Studio tx for posted envelope"
+        description: "sign = output envelope; submit = send Studio tx for posted envelope"
         type: choice
-        options: [all, sign, submit]
+        options: [sign, submit]
         required: true
       comment_id:
         description: "Envelope comment ID (submit only)"
@@ -57,7 +57,22 @@ jobs:
               sys.exit("Pins moved upstream; update EXPECTED_* in this workflow before signing.")
           with open(os.environ["GITHUB_OUTPUT"], "a") as f:
               f.write(f"proto={proto}\n")
+              f.write(f"client={client}\n")
           PY
+
+      - name: Checkout verifier tools (pnp.fun at protocol pin)
+        uses: actions/checkout@v4
+        with:
+          repository: MuncleUscles/pnp.fun
+          ref: ${{ steps.pins.outputs.proto }}
+          path: verifier-tools
+
+      - name: Checkout pnp tools (pnp.fun at client pin)
+        uses: actions/checkout@v4
+        with:
+          repository: MuncleUscles/pnp.fun
+          ref: ${{ steps.pins.outputs.client }}
+          path: pnp-tools
 
       - name: Checkout contribution branch
         uses: actions/checkout@v4
@@ -66,104 +81,80 @@ jobs:
           ref: scanarmrefs-stale-adrp-page-final
           path: contribution
 
-      - name: Checkout protocol client at pinned commit
-        uses: actions/checkout@v4
-        with:
-          repository: MuncleUscles/open-math-prize
-          ref: ${{ steps.pins.outputs.proto }}
-          path: protocol
-          token: ${{ secrets.GH_PAT }}
-
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
           node-version: "22"
 
-      - name: Install client deps
-        working-directory: protocol
-        run: npm ci --ignore-scripts
+      - name: Install tool deps
+        run: |
+          npm --prefix verifier-tools ci --ignore-scripts
+          npm --prefix pnp-tools ci --ignore-scripts
 
-      - name: Sign claim envelope
-        if: inputs.action == 'sign' || inputs.action == 'all'
+      - name: Materialize contributor key and verify wallet
         env:
           CONTRIBUTOR_PRIVATE_KEY: ${{ secrets.CONTRIBUTOR_PRIVATE_KEY }}
         run: |
           umask 077
-          KEYFILE="$RUNNER_TEMP/contributor.key"
-          printf '%s' "$CONTRIBUTOR_PRIVATE_KEY" > "$KEYFILE"
-          chmod 600 "$KEYFILE"
-          trap 'rm -f "$KEYFILE"' EXIT
-          node protocol/packages/client/dist/cli.js claim --record "contribution/$RECORD" --pr "$PR_NUMBER" --private-key-file "$KEYFILE" --out "$RUNNER_TEMP/envelope.md"
+          printf '%s' "$CONTRIBUTOR_PRIVATE_KEY" > "$RUNNER_TEMP/contributor.key"
+          chmod 600 "$RUNNER_TEMP/contributor.key"
+          ADDR="$(node pnp-tools/scripts/open-agent.mjs wallet address "$RUNNER_TEMP/contributor.key")"
+          echo "wallet=$ADDR"
+          test "$(echo "$ADDR" | tr '[:upper:]' '[:lower:]')" = "$(echo "$EXPECTED_WALLET" | tr '[:upper:]' '[:lower:]')"
+
+      - name: Sign claim envelope
+        if: inputs.action == 'sign'
+        working-directory: contribution
+        env:
+          OPEN_MATH_PROBLEM_DIR: ${{ github.workspace }}/config
+          OPEN_MATH_VERIFIER_DIR: ${{ github.workspace }}/verifier-tools
+          GITHUB_TOKEN: ""
+          CONTRIBUTOR_KEY_FILE: ${{ runner.temp }}/contributor.key
+        run: |
+          node ../pnp-tools/scripts/open-agent.mjs sign "$PR_NUMBER" "$RECORD" > "$RUNNER_TEMP/claim-envelope.md"
+          grep -Eq '^Open-Mathematics-Claim: [0-9a-f]{64}$' "$RUNNER_TEMP/claim-envelope.md"
           echo "----- BEGIN ENVELOPE (public) -----"
-          cat "$RUNNER_TEMP/envelope.md"
+          cat "$RUNNER_TEMP/claim-envelope.md"
           echo "----- END ENVELOPE -----"
-          python3 - <<'PY'
-          import os
-          body = open(os.path.join(os.environ["RUNNER_TEMP"], "envelope.md"), "rb").read().decode()
-          assert os.environ["EXPECTED_WALLET"].lower() in body.lower(), "wallet mismatch in envelope"
-          assert "\"pr\":6109" in body.replace(" ", ""), "PR number mismatch in envelope"
-          print("envelope wallet + PR checks passed")
-          PY
+          cat "$RUNNER_TEMP/claim-envelope.md" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload envelope artifact
-        if: inputs.action == 'sign' || inputs.action == 'all'
+        if: inputs.action == 'sign'
         uses: actions/upload-artifact@v4
         with:
           name: claim-envelope-pr6109
-          path: ${{ runner.temp }}/envelope.md
+          path: ${{ runner.temp }}/claim-envelope.md
           retention-days: 3
 
-      - name: Post envelope comment via GitHub API (LF only)
-        id: post
-        if: inputs.action == 'all'
-        env:
-          GH_PAT: ${{ secrets.GH_PAT }}
+      - name: Fund submit (Studio sim_fundAccount)
+        if: inputs.action == 'submit'
         run: |
-          python3 - <<'PY'
-          import json, os, urllib.request
-          body = open(os.path.join(os.environ["RUNNER_TEMP"], "envelope.md"), "rb").read().decode()
-          body = body.replace("\r\n", "\n").replace("\r", "\n")
-          assert "\r" not in body
-          req = urllib.request.Request(
-              "https://api.github.com/repos/MuncleUscles/verified-ethereum/issues/6109/comments",
-              data=json.dumps({"body": body}).encode(),
-              headers={"Authorization": f"Bearer {os.environ['GH_PAT']}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json"},
-              method="POST")
-          with urllib.request.urlopen(req) as resp:
-              data = json.load(resp)
-          print(f"comment_id={data['id']}")
-          print(f"comment_url={data['html_url']}")
-          print(f"author={data['user']['login']}")
-          assert data["user"]["login"] == "Patlot2b", "comment author mismatch"
-          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
-              f.write(f"comment_id={data['id']}\n")
-          PY
-
-      - name: Fund submit (if needed)
-        if: inputs.action == 'submit' || inputs.action == 'all'
-        env:
-          CONTRIBUTOR_PRIVATE_KEY: ${{ secrets.CONTRIBUTOR_PRIVATE_KEY }}
-        run: |
-          umask 077
-          KEYFILE="$RUNNER_TEMP/contributor.key"
-          printf '%s' "$CONTRIBUTOR_PRIVATE_KEY" > "$KEYFILE"
-          chmod 600 "$KEYFILE"
-          trap 'rm -f "$KEYFILE"' EXIT
-          node protocol/packages/client/dist/cli.js fund --private-key-file "$KEYFILE" || echo "fund step exited nonzero (may already be funded); continuing"
+          curl -s -X POST https://studio.genlayer.com/api -H 'Content-Type: application/json' -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"sim_fundAccount\",\"params\":[\"$EXPECTED_WALLET\",\"1000000000000000000\"]}" || true
+          echo
+          curl -s -X POST https://studio.genlayer.com/api -H 'Content-Type: application/json' -d "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"eth_getBalance\",\"params\":[\"$EXPECTED_WALLET\",\"latest\"]}" || true
+          echo
 
       - name: Submit claim on-chain
-        if: inputs.action == 'submit' || inputs.action == 'all'
+        if: inputs.action == 'submit'
+        working-directory: contribution
         env:
-          CONTRIBUTOR_PRIVATE_KEY: ${{ secrets.CONTRIBUTOR_PRIVATE_KEY }}
-          COMMENT_ID: ${{ inputs.comment_id != '' && inputs.comment_id || steps.post.outputs.comment_id }}
-        run: |
-          umask 077
-          KEYFILE="$RUNNER_TEMP/contributor.key"
-          printf '%s' "$CONTRIBUTOR_PRIVATE_KEY" > "$KEYFILE"
-          chmod 600 "$KEYFILE"
-          trap 'rm -f "$KEYFILE"' EXIT
-          node protocol/packages/client/dist/cli.js submit --record "contribution/$RECORD" --pr "$PR_NUMBER" --comment-id "$COMMENT_ID" --private-key-file "$KEYFILE"
+          OPEN_MATH_PROBLEM_DIR: ${{ github.workspace }}/config
+          OPEN_MATH_VERIFIER_DIR: ${{ github.workspace }}/verifier-tools
+          GITHUB_TOKEN: ""
+          CONTRIBUTOR_KEY_FILE: ${{ runner.temp }}/contributor.key
+          COMMENT_ID: ${{ inputs.comment_id }}
+        run: node ../pnp-tools/scripts/open-agent.mjs submit "$COMMENT_ID" --wake-if-late --send
 
       - name: Status after submit
-        if: inputs.action == 'submit' || inputs.action == 'all'
-        run: node protocol/packages/client/dist/cli.js status --wallet "$EXPECTED_WALLET"
+        if: inputs.action == 'submit'
+        working-directory: contribution
+        env:
+          OPEN_MATH_PROBLEM_DIR: ${{ github.workspace }}/config
+          OPEN_MATH_VERIFIER_DIR: ${{ github.workspace }}/verifier-tools
+          GITHUB_TOKEN: ""
+          CONTRIBUTOR_KEY_FILE: ${{ runner.temp }}/contributor.key
+        run: node ../pnp-tools/scripts/open-agent.mjs status "$PR_NUMBER" || true
+
+      - name: Shred contributor key
+        if: always()
+        run: shred -u "$RUNNER_TEMP/contributor.key" 2>/dev/null || rm -f "$RUNNER_TEMP/contributor.key"
