@@ -1,16 +1,16 @@
 # ethpq verified-ethereum claim sign/submit for Portal profile 1342.
 # Manual only. Secret CONTRIBUTOR_PRIVATE_KEY is written to a 0600 temp file
-# outside every checkout and is never printed. Envelope is posted via API
-# (LF only) in the all action, never pasted through the GitHub UI.
+# outside every checkout and is never printed. Envelope must be posted via
+# API with pure LF endings, never pasted through the GitHub UI.
 name: ethpq-sign-submit
 
 on:
   workflow_dispatch:
     inputs:
       action:
-        description: "all = squash to one commit + sign + post envelope + submit; sign = output envelope; submit = send Studio tx for posted envelope"
+        description: "sign = output envelope; submit = send Studio tx for posted envelope"
         type: choice
-        options: [all, sign, submit]
+        options: [sign, submit]
         required: true
       comment_id:
         description: "Envelope comment ID (submit only)"
@@ -27,9 +27,7 @@ concurrency:
 
 env:
   PR_NUMBER: "6228"
-  HEAD_BRANCH: scanarmrefs-stale-adrp-page-rfl-resub
   RECORD: research/submissions/leanvm-scanarmrefs-stale-adrp-page-after-overwrite.json
-  ARTIFACT_RECORD: research/artifacts/leanvm-scanarmrefs-stale-adrp-page-after-overwrite.json
   EXPECTED_WALLET: "0x5131f949a05994425de4e6b706006de4049944d6"
   EXPECTED_PROTOCOL_COMMIT: "da044c0f7b80e61da5d03305fd5391083ab82a94"
   EXPECTED_CLIENT_COMMIT: "da044c0f7b80e61da5d03305fd5391083ab82a94"
@@ -41,41 +39,6 @@ jobs:
     steps:
       - name: Checkout signer repo
         uses: actions/checkout@v4
-
-      - name: Squash contribution branch to one commit (all only)
-        if: inputs.action == 'all'
-        env:
-          GH_TOKEN: ${{ secrets.GH_TOKEN }}
-        run: |
-          set -euo pipefail
-          test -n "$GH_TOKEN"
-          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-          work="$(mktemp -d)"
-          git -c http.extraheader="$auth" clone --filter=blob:none --single-branch --branch "$HEAD_BRANCH" https://github.com/Patlot2b/verified-ethereum-pr.git "$work/repo"
-          cd "$work/repo"
-          git remote add upstream https://github.com/MuncleUscles/verified-ethereum.git
-          git fetch --filter=blob:none upstream research
-          base="$(git merge-base HEAD upstream/research)"
-          count="$(git rev-list --count "$base"..HEAD)"
-          files="$(git diff --name-only "$base"..HEAD | sort)"
-          expected="$(printf '%s\n%s\n' "$ARTIFACT_RECORD" "$RECORD" | sort)"
-          echo "Commits ahead of merge-base: $count"
-          echo "Changed files:"
-          echo "$files"
-          if [ "$files" != "$expected" ]; then
-            echo "Unexpected changed files; refusing to squash." >&2
-            exit 1
-          fi
-          if [ "$count" -gt 1 ]; then
-            uid="$(gh api user --jq .id)"
-            git config user.name "Patlot2b"
-            git config user.email "${uid}+Patlot2b@users.noreply.github.com"
-            git reset --soft "$base"
-            git commit -m "Add leanvm-scanarmrefs-stale-adrp-page-after-overwrite submission (resubmission, rfl fix)"
-            git -c http.extraheader="$auth" push --force-with-lease origin "HEAD:$HEAD_BRANCH"
-          fi
-          echo "Contribution head: $(git rev-parse HEAD)"
-          echo "- Contribution branch: \`$HEAD_BRANCH\` at \`$(git rev-parse HEAD)\` (1 commit, 2 files)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Checkout contribution branch
         uses: actions/checkout@v4
@@ -109,13 +72,14 @@ jobs:
           record_wallet="$(jq -r '.attribution.wallet' "contribution/$RECORD")"
           echo "record wallet: $record_wallet"
           test "$(echo "$record_wallet" | tr '[:upper:]' '[:lower:]')" = "$(echo "$EXPECTED_WALLET" | tr '[:upper:]' '[:lower:]')"
+          echo "contribution head: $(git -C contribution rev-parse HEAD)"
 
       - name: Install pinned pnp client
         working-directory: protocol/client
         run: npm ci --ignore-scripts
 
-      - name: Fund signer for Studio gas (submit/all)
-        if: inputs.action == 'submit' || inputs.action == 'all'
+      - name: Fund signer for Studio gas (submit only)
+        if: inputs.action == 'submit'
         env:
           CONTRIBUTOR_PRIVATE_KEY: ${{ secrets.CONTRIBUTOR_PRIVATE_KEY }}
         run: |
@@ -127,8 +91,8 @@ jobs:
           cd contribution
           node ../protocol/client/pnp.mjs fund --key-file "$keyfile"
 
-      - name: Sign claim envelope (sign/all)
-        if: inputs.action == 'sign' || inputs.action == 'all'
+      - name: Sign claim envelope (sign only)
+        if: inputs.action == 'sign'
         env:
           CONTRIBUTOR_PRIVATE_KEY: ${{ secrets.CONTRIBUTOR_PRIVATE_KEY }}
         run: |
@@ -142,7 +106,8 @@ jobs:
           cd ..
           tr -d '\r' < envelope.txt > envelope-lf.txt && mv envelope-lf.txt envelope.txt
           echo "Envelope bytes: $(wc -c < envelope.txt)"
-          grep -c $'\r' envelope.txt && { echo "CR found in envelope" >&2; exit 1; } || echo "Envelope is pure LF"
+          if grep -q $'\r' envelope.txt; then echo "CR found in envelope" >&2; exit 1; fi
+          echo "Envelope is pure LF"
           {
             echo "## Signed envelope for PR #$PR_NUMBER"
             echo '```'
@@ -150,54 +115,26 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload envelope artifact (sign/all)
-        if: inputs.action == 'sign' || inputs.action == 'all'
+      - name: Upload envelope artifact (sign only)
+        if: inputs.action == 'sign'
         uses: actions/upload-artifact@v4
         with:
           name: envelope-pr6228
           path: envelope.txt
           retention-days: 7
 
-      - name: Post envelope via API, pure LF (all only)
-        if: inputs.action == 'all'
-        env:
-          GH_TOKEN: ${{ secrets.GH_TOKEN }}
-        run: |
-          set -euo pipefail
-          test -n "$GH_TOKEN"
-          if grep -q $'\r' envelope.txt; then echo "CR in envelope; refusing to post" >&2; exit 1; fi
-          hash="$(grep -o 'Open-Mathematics-Claim: [0-9a-fA-F]*' envelope.txt | head -n1 | awk '{print $2}' || true)"
-          existing=""
-          if [ -n "$hash" ]; then
-            existing="$(gh api "repos/MuncleUscles/verified-ethereum/issues/$PR_NUMBER/comments?per_page=100" --paginate --jq ".[] | select(.body | contains(\"$hash\")) | [.id, .html_url] | @tsv" | head -n1 || true)"
-          fi
-          if [ -n "$existing" ]; then
-            comment_id="$(printf '%s' "$existing" | cut -f1)"
-            comment_url="$(printf '%s' "$existing" | cut -f2)"
-            echo "Envelope already posted; reusing comment $comment_id"
-          else
-            resp="$(gh api -X POST "repos/MuncleUscles/verified-ethereum/issues/$PR_NUMBER/comments" -F body=@envelope.txt)"
-            comment_id="$(printf '%s' "$resp" | jq -r '.id')"
-            comment_url="$(printf '%s' "$resp" | jq -r '.html_url')"
-            echo "Posted envelope comment $comment_id"
-          fi
-          test -n "$comment_id" && test "$comment_id" != "null"
-          echo "COMMENT_ID=$comment_id" >> "$GITHUB_ENV"
-          echo "- Envelope comment: $comment_url (id $comment_id)" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Submit claim to Studio (submit/all)
-        if: inputs.action == 'submit' || inputs.action == 'all'
+      - name: Submit claim to Studio (submit only)
+        if: inputs.action == 'submit'
         env:
           CONTRIBUTOR_PRIVATE_KEY: ${{ secrets.CONTRIBUTOR_PRIVATE_KEY }}
-          INPUT_COMMENT_ID: ${{ inputs.comment_id }}
+          COMMENT_ID: ${{ inputs.comment_id }}
         run: |
           set -euo pipefail
-          cid="${COMMENT_ID:-$INPUT_COMMENT_ID}"
-          test -n "$cid"
+          test -n "$COMMENT_ID"
           keyfile="$(mktemp)"
           trap 'rm -f "$keyfile"' EXIT
           chmod 600 "$keyfile"
           printf '%s' "$CONTRIBUTOR_PRIVATE_KEY" > "$keyfile"
           cd contribution
-          node ../protocol/client/pnp.mjs submit --key-file "$keyfile" --pr "$PR_NUMBER" --record "$RECORD" --comment-id "$cid" | tee ../submit-output.txt
-          echo "- Submit completed for PR #$PR_NUMBER with comment id $cid" >> "$GITHUB_STEP_SUMMARY"
+          node ../protocol/client/pnp.mjs submit --key-file "$keyfile" --pr "$PR_NUMBER" --record "$RECORD" --comment-id "$COMMENT_ID" | tee ../submit-output.txt
+          echo "- Submit completed for PR #$PR_NUMBER with comment id $COMMENT_ID" >> "$GITHUB_STEP_SUMMARY"
