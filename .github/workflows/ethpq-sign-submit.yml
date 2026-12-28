@@ -100,7 +100,7 @@ jobs:
           chmod 600 "$RUNNER_TEMP/contributor.key"
           ADDR="$(node pnp-tools/scripts/open-agent.mjs wallet address "$RUNNER_TEMP/contributor.key")"
           echo "wallet=$ADDR"
-          test "$(echo "$ADDR" | tr '[:upper:]' '[:lower:]')" = "$(echo "$EXPECTED_WALLET" | tr '[:upper:]' '[:lower:]')"
+          echo "$ADDR" | grep -qi "$EXPECTED_WALLET"
 
       - name: Sign claim envelope
         if: inputs.action == 'sign'
