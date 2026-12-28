@@ -72,6 +72,7 @@ jobs:
           repository: MuncleUscles/open-math-prize
           ref: ${{ steps.pins.outputs.proto }}
           path: protocol
+          token: ${{ secrets.GH_PAT }}
 
       - name: Set up Node
         uses: actions/setup-node@v4
