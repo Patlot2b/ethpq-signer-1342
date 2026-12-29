@@ -1,7 +1,7 @@
 # ethpq verified-ethereum claim sign/submit for Portal profile 1342.
 # Manual only. Secret CONTRIBUTOR_PRIVATE_KEY is written to a 0600 temp file
-# outside every checkout and is never printed. Envelope must be posted via
-# API with pure LF endings, never pasted through the GitHub UI.
+# outside every checkout and is never printed. Envelope is posted via API
+# (LF only) from Codespaces between the sign and submit runs.
 name: ethpq-sign-submit
 
 on:
@@ -22,12 +22,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: ethpq-sign-submit-6228
+  group: ethpq-sign-submit-6358
   cancel-in-progress: false
 
 env:
-  PR_NUMBER: "6228"
-  RECORD: research/submissions/leanvm-scanarmrefs-stale-adrp-page-after-overwrite.json
+  PR_NUMBER: "6358"
+  RECORD: research/submissions/kraken-aarch64-indirect-branch-misaligned-target.json
   EXPECTED_WALLET: "0x5131f949a05994425de4e6b706006de4049944d6"
   EXPECTED_PROTOCOL_COMMIT: "da044c0f7b80e61da5d03305fd5391083ab82a94"
   EXPECTED_CLIENT_COMMIT: "da044c0f7b80e61da5d03305fd5391083ab82a94"
@@ -37,104 +37,124 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Checkout signer repo
+      - name: Checkout verified-ethereum config (main)
         uses: actions/checkout@v4
+        with:
+          repository: MuncleUscles/verified-ethereum
+          ref: main
+          path: config
+
+      - name: Verify live pins match expected
+        id: pins
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          proto = json.load(open("config/.open-math/open.json"))["protocol"]["commit"]
+          client = json.load(open("config/.open-math/wallet-intake.json"))["clientCommit"]
+          print(f"protocol.commit={proto}")
+          print(f"clientCommit={client}")
+          if proto != os.environ["EXPECTED_PROTOCOL_COMMIT"] or client != os.environ["EXPECTED_CLIENT_COMMIT"]:
+              sys.exit("Pins moved upstream; update EXPECTED_* in this workflow before signing.")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"proto={proto}\n")
+              f.write(f"client={client}\n")
+          PY
+
+      - name: Checkout verifier tools (pnp.fun at protocol pin)
+        uses: actions/checkout@v4
+        with:
+          repository: MuncleUscles/pnp.fun
+          ref: ${{ steps.pins.outputs.proto }}
+          path: verifier-tools
+
+      - name: Checkout pnp tools (pnp.fun at client pin)
+        uses: actions/checkout@v4
+        with:
+          repository: MuncleUscles/pnp.fun
+          ref: ${{ steps.pins.outputs.client }}
+          path: pnp-tools
 
       - name: Checkout contribution branch
         uses: actions/checkout@v4
         with:
           repository: Patlot2b/verified-ethereum-pr
-          ref: scanarmrefs-stale-adrp-page-rfl-resub
+          ref: kraken-aarch64-indirect-branch-misaligned
           path: contribution
-          fetch-depth: 1
-          persist-credentials: false
 
-      - name: Checkout pinned protocol client
-        uses: actions/checkout@v4
-        with:
-          repository: open-mathematics/open-mathematics
-          ref: ${{ env.EXPECTED_PROTOCOL_COMMIT }}
-          path: protocol
-          fetch-depth: 1
-          persist-credentials: false
-
-      - uses: actions/setup-node@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
         with:
           node-version: "22"
 
-      - name: Verify pins and record wallet
+      - name: Install tool deps
         run: |
-          set -euo pipefail
-          test "$(git -C protocol rev-parse HEAD)" = "$EXPECTED_PROTOCOL_COMMIT"
-          client_commit="$(jq -r '.clientCommit' contribution/.open-math/wallet-intake.json)"
-          echo "wallet-intake clientCommit: $client_commit"
-          test "$client_commit" = "$EXPECTED_CLIENT_COMMIT"
-          record_wallet="$(jq -r '.attribution.wallet' "contribution/$RECORD")"
-          echo "record wallet: $record_wallet"
-          test "$(echo "$record_wallet" | tr '[:upper:]' '[:lower:]')" = "$(echo "$EXPECTED_WALLET" | tr '[:upper:]' '[:lower:]')"
-          echo "contribution head: $(git -C contribution rev-parse HEAD)"
+          npm --prefix verifier-tools ci --ignore-scripts
+          npm --prefix pnp-tools ci --ignore-scripts
 
-      - name: Install pinned pnp client
-        working-directory: protocol/client
-        run: npm ci --ignore-scripts
-
-      - name: Fund signer for Studio gas (submit only)
-        if: inputs.action == 'submit'
+      - name: Materialize contributor key and verify wallet
         env:
           CONTRIBUTOR_PRIVATE_KEY: ${{ secrets.CONTRIBUTOR_PRIVATE_KEY }}
         run: |
-          set -euo pipefail
-          keyfile="$(mktemp)"
-          trap 'rm -f "$keyfile"' EXIT
-          chmod 600 "$keyfile"
-          printf '%s' "$CONTRIBUTOR_PRIVATE_KEY" > "$keyfile"
-          cd contribution
-          node ../protocol/client/pnp.mjs fund --key-file "$keyfile"
+          umask 077
+          printf '%s' "$CONTRIBUTOR_PRIVATE_KEY" > "$RUNNER_TEMP/contributor.key"
+          chmod 600 "$RUNNER_TEMP/contributor.key"
+          ADDR="$(node pnp-tools/scripts/open-agent.mjs wallet address "$RUNNER_TEMP/contributor.key")"
+          echo "wallet=$ADDR"
+          test "$(echo "$ADDR" | tr '[:upper:]' '[:lower:]')" = "$(echo "$EXPECTED_WALLET" | tr '[:upper:]' '[:lower:]')"
 
-      - name: Sign claim envelope (sign only)
+      - name: Sign claim envelope
         if: inputs.action == 'sign'
+        working-directory: contribution
         env:
-          CONTRIBUTOR_PRIVATE_KEY: ${{ secrets.CONTRIBUTOR_PRIVATE_KEY }}
+          OPEN_MATH_PROBLEM_DIR: ${{ github.workspace }}/config
+          OPEN_MATH_VERIFIER_DIR: ${{ github.workspace }}/verifier-tools
+          GITHUB_TOKEN: ""
+          CONTRIBUTOR_KEY_FILE: ${{ runner.temp }}/contributor.key
         run: |
-          set -euo pipefail
-          keyfile="$(mktemp)"
-          trap 'rm -f "$keyfile"' EXIT
-          chmod 600 "$keyfile"
-          printf '%s' "$CONTRIBUTOR_PRIVATE_KEY" > "$keyfile"
-          cd contribution
-          GITHUB_TOKEN="" node ../protocol/client/pnp.mjs sign --key-file "$keyfile" --pr "$PR_NUMBER" --record "$RECORD" > ../envelope.txt
-          cd ..
-          tr -d '\r' < envelope.txt > envelope-lf.txt && mv envelope-lf.txt envelope.txt
-          echo "Envelope bytes: $(wc -c < envelope.txt)"
-          if grep -q $'\r' envelope.txt; then echo "CR found in envelope" >&2; exit 1; fi
-          echo "Envelope is pure LF"
-          {
-            echo "## Signed envelope for PR #$PR_NUMBER"
-            echo '```'
-            cat envelope.txt
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          node ../pnp-tools/scripts/open-agent.mjs sign "$PR_NUMBER" "$RECORD" > "$RUNNER_TEMP/claim-envelope.md"
+          grep -Eq '^Open-Mathematics-Claim: [0-9a-f]{64}$' "$RUNNER_TEMP/claim-envelope.md"
+          echo "----- BEGIN ENVELOPE (public) -----"
+          cat "$RUNNER_TEMP/claim-envelope.md"
+          echo "----- END ENVELOPE -----"
+          cat "$RUNNER_TEMP/claim-envelope.md" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload envelope artifact (sign only)
+      - name: Upload envelope artifact
         if: inputs.action == 'sign'
         uses: actions/upload-artifact@v4
         with:
-          name: envelope-pr6228
-          path: envelope.txt
-          retention-days: 7
+          name: claim-envelope-pr6358
+          path: ${{ runner.temp }}/claim-envelope.md
+          retention-days: 3
 
-      - name: Submit claim to Studio (submit only)
+      - name: Fund submit (Studio sim_fundAccount)
         if: inputs.action == 'submit'
-        env:
-          CONTRIBUTOR_PRIVATE_KEY: ${{ secrets.CONTRIBUTOR_PRIVATE_KEY }}
-          COMMENT_ID: ${{ inputs.comment_id }}
         run: |
-          set -euo pipefail
-          test -n "$COMMENT_ID"
-          keyfile="$(mktemp)"
-          trap 'rm -f "$keyfile"' EXIT
-          chmod 600 "$keyfile"
-          printf '%s' "$CONTRIBUTOR_PRIVATE_KEY" > "$keyfile"
-          cd contribution
-          node ../protocol/client/pnp.mjs submit --key-file "$keyfile" --pr "$PR_NUMBER" --record "$RECORD" --comment-id "$COMMENT_ID" | tee ../submit-output.txt
-          echo "- Submit completed for PR #$PR_NUMBER with comment id $COMMENT_ID" >> "$GITHUB_STEP_SUMMARY"
+          curl -s -X POST https://studio.genlayer.com/api -H 'Content-Type: application/json' -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"sim_fundAccount\",\"params\":[\"$EXPECTED_WALLET\",\"1000000000000000000\"]}" || true
+          echo
+          curl -s -X POST https://studio.genlayer.com/api -H 'Content-Type: application/json' -d "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"eth_getBalance\",\"params\":[\"$EXPECTED_WALLET\",\"latest\"]}" || true
+          echo
+
+      - name: Submit claim on-chain
+        if: inputs.action == 'submit'
+        working-directory: contribution
+        env:
+          OPEN_MATH_PROBLEM_DIR: ${{ github.workspace }}/config
+          OPEN_MATH_VERIFIER_DIR: ${{ github.workspace }}/verifier-tools
+          GITHUB_TOKEN: ""
+          CONTRIBUTOR_KEY_FILE: ${{ runner.temp }}/contributor.key
+          COMMENT_ID: ${{ inputs.comment_id }}
+        run: node ../pnp-tools/scripts/open-agent.mjs submit "$COMMENT_ID" --wake-if-late --send
+
+      - name: Status after submit
+        if: inputs.action == 'submit'
+        working-directory: contribution
+        env:
+          OPEN_MATH_PROBLEM_DIR: ${{ github.workspace }}/config
+          OPEN_MATH_VERIFIER_DIR: ${{ github.workspace }}/verifier-tools
+          GITHUB_TOKEN: ""
+          CONTRIBUTOR_KEY_FILE: ${{ runner.temp }}/contributor.key
+        run: node ../pnp-tools/scripts/open-agent.mjs status "$PR_NUMBER" || true
+
+      - name: Shred contributor key
+        if: always()
+        run: shred -u "$RUNNER_TEMP/contributor.key" 2>/dev/null || rm -f "$RUNNER_TEMP/contributor.key"
