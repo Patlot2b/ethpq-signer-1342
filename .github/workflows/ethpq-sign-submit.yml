@@ -22,15 +22,15 @@ permissions:
   contents: read
 
 concurrency:
-  group: ethpq-sign-submit-6358
+  group: ethpq-sign-submit-6475
   cancel-in-progress: false
 
 env:
-  PR_NUMBER: "6358"
-  RECORD: research/submissions/kraken-aarch64-indirect-branch-misaligned-target.json
+  PR_NUMBER: "6475"
+  RECORD: research/submissions/leanvm-verifyx64elf-etdyn-absolute-label-imm.json
   EXPECTED_WALLET: "0x5131f949a05994425de4e6b706006de4049944d6"
-  EXPECTED_PROTOCOL_COMMIT: "da044c0f7b80e61da5d03305fd5391083ab82a94"
-  EXPECTED_CLIENT_COMMIT: "da044c0f7b80e61da5d03305fd5391083ab82a94"
+  EXPECTED_PROTOCOL_COMMIT: "21e342f52b5a8c9f14c94edff15663bc41a33519"
+  EXPECTED_CLIENT_COMMIT: "21e342f52b5a8c9f14c94edff15663bc41a33519"
 
 jobs:
   run:
@@ -78,7 +78,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Patlot2b/verified-ethereum-pr
-          ref: kraken-aarch64-indirect-branch-misaligned
+          ref: leanvm-verifyx64elf-etdyn-absolute-label-imm
           path: contribution
 
       - name: Set up Node
@@ -122,7 +122,7 @@ jobs:
         if: inputs.action == 'sign'
         uses: actions/upload-artifact@v4
         with:
-          name: claim-envelope-pr6358
+          name: claim-envelope-pr6475
           path: ${{ runner.temp }}/claim-envelope.md
           retention-days: 3
 
